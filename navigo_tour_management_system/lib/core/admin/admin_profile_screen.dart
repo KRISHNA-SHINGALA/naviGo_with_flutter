@@ -1,4 +1,5 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'package:navigo_tour_management_system/core/admin/admin_bottom_bar.dart';
@@ -22,10 +23,35 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   static const Color primaryBlue = Color(0xFF0056D2);
   static const Color lightBlue = Color(0xFFD8E4FF);
 
-  String adminName = 'Krishna Patel';
-  String adminEmail = 'kshingala491@rku.ac.in';
-  String adminPhone = '+91 98765 43210';
+  String adminName = 'Admin';
+  String adminEmail = FirebaseAuth.instance.currentUser?.email ?? '';
+  String adminPhone = '';
   String adminRole = 'Trip Administrator';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  // Load the admin's saved name and phone from Firestore
+  Future<void> _loadProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final data = doc.data();
+      if (!mounted || data == null) return;
+      setState(() {
+        final name = (data['name'] ?? '').toString();
+        if (name.isNotEmpty) adminName = name;
+        adminPhone = (data['phone'] ?? '').toString();
+      });
+    } catch (_) {}
+  }
 
   // Open Edit Profile screen.
   Future<void> _openEditProfile() async {
@@ -45,10 +71,20 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
 
     setState(() {
       adminName = result['name'] ?? adminName;
-      adminEmail = result['email'] ?? adminEmail;
       adminPhone = result['phone'] ?? adminPhone;
       adminRole = result['role'] ?? adminRole;
     });
+
+    // Save the changes to Firestore (email stays tied to the login)
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      try {
+        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+          'name': adminName,
+          'phone': adminPhone,
+        }, SetOptions(merge: true));
+      } catch (_) {}
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(

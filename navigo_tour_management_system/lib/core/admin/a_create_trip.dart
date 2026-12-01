@@ -1,4 +1,3 @@
-
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -102,7 +101,9 @@ class _AdminCreateTripState extends State<AdminCreateTrip> {
     try {
       final XFile? image = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 80,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 60,
       );
 
       if (image != null) {
@@ -157,10 +158,11 @@ class _AdminCreateTripState extends State<AdminCreateTrip> {
       return;
     }
 
-    Navigator.push(
+       Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => AdminMapView(
+          saveOnProceed: true,
           tripTitle: _titleController.text.trim(),
           originCity: _originController.text.trim(),
           destinationCity: _destinationController.text.trim(),

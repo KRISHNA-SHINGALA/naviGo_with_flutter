@@ -1,10 +1,11 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'a_create_trip.dart';
-import 'a_trip_details.dart';
 import 'package:navigo_tour_management_system/core/admin/admin_bottom_bar.dart';
 import 'package:navigo_tour_management_system/core/admin/admin_top_bar.dart';
+import 'package:navigo_tour_management_system/widgets/trip_image.dart';
 
+import 'a_create_trip.dart';
+import 'a_trip_details.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -16,155 +17,166 @@ class AdminDashboard extends StatefulWidget {
 class _AdminDashboardState extends State<AdminDashboard> {
   static const Color primaryBlue = Color(0xFF0056D2);
   static const Color lightBlue = Color(0xFFDCE6FF);
-
-  final List<Map<String, dynamic>> _trips = [
-    {
-      'title': 'GOA Tour',
-      'date': 'Oct 12 - Oct 18, 2026',
-      'status': 'CONFIRMED',
-      'seats': '14/20 seats',
-      'image': 'assets/images/Goa_tour.jpg',
-      'color': Colors.green,
-    },
-    {
-      'title': 'Kyoto Heritage Tour',
-      'date': 'Nov 05 - Nov 12, 2026',
-      'status': 'ON TOUR',
-      'seats': '18/18 seats',
-      'image': 'assets/images/kyoto_tour.jpg',
-      'color': Colors.blue,
-    },
-    {
-      'title': 'Swiss Alps Grand Train',
-      'date': 'Dec 01 - Dec 10, 2026',
-      'status': 'IN PROGRESS',
-      'seats': '08/12 seats',
-      'image': 'assets/images/swiss_alps.jpg',
-      'color': Colors.orange,
-    },
-  ];
+  static const String _fallbackImage = 'assets/images/Goa_tour.jpg';
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-            bottomNavigationBar: const AdminBottomBar(currentIndex: 0), // Index 0 for Dashboard
+      bottomNavigationBar: const AdminBottomBar(currentIndex: 0),
+      body: SafeArea(
+        child: Column(
+          children: [
+            const AdminTopBar(),
+            Expanded(
+              // Live list of trips from Firestore
+              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream:
+                    FirebaseFirestore.instance.collection('trips').snapshots(),
+                builder: (context, tripSnap) {
+                  if (tripSnap.hasError) {
+                    return const Center(
+                      child: Text('Could not load trips. Check your internet.'),
+                    );
+                  }
+                  if (!tripSnap.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
 
-body: SafeArea(
-  child: Column(
-    children: [
-      const AdminTopBar(),
+                  // Newest trip first
+                  final trips = tripSnap.data!.docs.toList()
+                    ..sort((a, b) {
+                      final Timestamp? ta = a.data()['createdAt'] as Timestamp?;
+                      final Timestamp? tb = b.data()['createdAt'] as Timestamp?;
+                      if (ta == null || tb == null) return 0;
+                      return tb.compareTo(ta);
+                    });
 
-      Expanded(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(10, 14, 10, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Admin Overview',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildStatCard(
-                      title: 'Total Trips',
-                      value: '1,284',
-                      icon: Icons.map_outlined,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildStatCard(
-                      title: 'Total Revenue',
-                      value: '₹45.2k',
-                      icon: Icons.payments_outlined,
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 26),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Flexible(
-                    child: Text(
-                      'Manage Active Trips',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const AdminTripDetails(),
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(10, 14, 10, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Admin Overview',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
                         ),
-                      );
-                    },
-                    child: const Text(
-                      'View All',
-                      style: TextStyle(color: primaryBlue),
+                        const SizedBox(height: 16),
+
+                        // Stat cards: trips count + revenue from bookings
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildStatCard(
+                                title: 'Total Trips',
+                                value: '${trips.length}',
+                                icon: Icons.map_outlined,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: StreamBuilder<
+                                  QuerySnapshot<Map<String, dynamic>>>(
+                                stream: FirebaseFirestore.instance
+                                    .collection('bookings')
+                                    .snapshots(),
+                                builder: (context, bookSnap) {
+                                  double revenue = 0;
+                                  if (bookSnap.hasData) {
+                                    for (final d in bookSnap.data!.docs) {
+                                      final b = d.data();
+                                      if (b['status'] == 'cancelled') continue;
+                                      revenue +=
+                                          (b['totalAmount'] as num?)
+                                                  ?.toDouble() ??
+                                              0;
+                                    }
+                                  }
+                                  return _buildStatCard(
+                                    title: 'Total Revenue',
+                                    value: _formatMoney(revenue),
+                                    icon: Icons.payments_outlined,
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 26),
+
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Flexible(
+                              child: Text(
+                                'Manage Active Trips',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        if (trips.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 30),
+                            child: Center(
+                              child: Text(
+                                'No trips yet. Tap "Create New Trip" to add one.',
+                                style: TextStyle(color: Colors.black54),
+                              ),
+                            ),
+                          )
+                        else
+                          ...trips.map(
+                            (doc) => Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _buildTripCard(doc.id, doc.data()),
+                            ),
+                          ),
+
+                        const SizedBox(height: 8),
+
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton.icon(
+                            onPressed: _openCreateTrip,
+                            icon: const Icon(Icons.add, color: Colors.white),
+                            label: const Text(
+                              'Create New Trip',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: primaryBlue,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
+                  );
+                },
               ),
-
-              const SizedBox(height: 8),
-
-              ..._trips.map(
-                (trip) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _buildTripCard(trip),
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  onPressed: _openCreateTrip,
-                  icon: const Icon(Icons.add, color: Colors.white),
-                  label: const Text(
-                    'Create New Trip',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: primaryBlue,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-    ],
-  ),
-),
-
-      // Floating action button for quick trip creation
       floatingActionButton: FloatingActionButton(
         onPressed: _openCreateTrip,
         backgroundColor: const Color(0xFF3025F5),
@@ -173,7 +185,14 @@ body: SafeArea(
     );
   }
 
-  // Build a dashboard statistics card
+  // 45200 -> ₹45.2k, 800 -> ₹800
+  String _formatMoney(double amount) {
+    if (amount >= 1000) {
+      return '₹${(amount / 1000).toStringAsFixed(1)}k';
+    }
+    return '₹${amount.toStringAsFixed(0)}';
+  }
+
   Widget _buildStatCard({
     required String title,
     required String value,
@@ -193,10 +212,7 @@ body: SafeArea(
           Icon(icon, color: primaryBlue, size: 22),
           Text(
             title,
-            style: const TextStyle(
-              fontSize: 12,
-              color: Colors.black54,
-            ),
+            style: const TextStyle(fontSize: 12, color: Colors.black54),
           ),
           Text(
             value,
@@ -211,16 +227,29 @@ body: SafeArea(
     );
   }
 
-  // Build an individual trip card
-  Widget _buildTripCard(Map<String, dynamic> trip) {
-    final Color statusColor = trip['color'] as Color;
+  // One trip card, built from a Firestore trip document
+  Widget _buildTripCard(String tripId, Map<String, dynamic> trip) {
+    final int total = (trip['totalSeats'] as num?)?.toInt() ?? 0;
+    final int available = (trip['availableSeats'] as num?)?.toInt() ?? 0;
+    final int booked = total - available;
+
+    final bool isCancelled = trip['status'] == 'cancelled';
+    final bool isFull = total > 0 && available == 0;
+    final String status =
+        isCancelled ? 'CANCELLED' : (isFull ? 'FULL' : 'ACTIVE');
+    final Color statusColor = isCancelled
+        ? Colors.red
+        : (isFull ? Colors.orange : Colors.green);
+
+    final String title = (trip['title'] ?? 'Untitled trip').toString();
+    final String date = '${trip['startDate'] ?? ''} - ${trip['endDate'] ?? ''}';
 
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _openTripDetails(),
+        onTap: () => _openTripDetails(tripId),
         child: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
@@ -231,8 +260,11 @@ body: SafeArea(
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: Image.asset(
-                  trip['image'] as String,
+                child: Image(
+                  image: tripImageProvider(
+                    trip['coverImage'] as String?,
+                    _fallbackImage,
+                  ),
                   width: 65,
                   height: 62,
                   fit: BoxFit.cover,
@@ -251,15 +283,13 @@ body: SafeArea(
                   },
                 ),
               ),
-
               const SizedBox(width: 10),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      trip['title'] as String,
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -267,19 +297,15 @@ body: SafeArea(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-
                     const SizedBox(height: 4),
-
                     Text(
-                      trip['date'] as String,
+                      date,
                       style: const TextStyle(
                         fontSize: 10,
                         color: Colors.black54,
                       ),
                     ),
-
                     const SizedBox(height: 6),
-
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 7,
@@ -290,7 +316,7 @@ body: SafeArea(
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        trip['status'] as String,
+                        status,
                         style: TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.bold,
@@ -301,15 +327,10 @@ body: SafeArea(
                   ],
                 ),
               ),
-
               const SizedBox(width: 4),
-
               Text(
-                trip['seats'] as String,
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: Colors.black54,
-                ),
+                '$booked/$total seats',
+                style: const TextStyle(fontSize: 10, color: Colors.black54),
               ),
             ],
           ),
@@ -318,23 +339,17 @@ body: SafeArea(
     );
   }
 
-  // Navigate to the Create Trip screen
   void _openCreateTrip() {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => const AdminCreateTrip(),
-      ),
+      MaterialPageRoute(builder: (_) => const AdminCreateTrip()),
     );
   }
 
-  // Navigate to the Trip Details screen
-  void _openTripDetails() {
+  void _openTripDetails(String tripId) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => const AdminTripDetails(),
-      ),
+      MaterialPageRoute(builder: (_) => AdminTripDetails(tripId: tripId)),
     );
   }
 }

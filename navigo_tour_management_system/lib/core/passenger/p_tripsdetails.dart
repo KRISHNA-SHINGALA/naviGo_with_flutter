@@ -1,18 +1,35 @@
-
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/passenger/passenger_bottom_bar.dart';
 import 'p_booking.dart';
+import 'package:navigo_tour_management_system/widgets/trip_image.dart';
 import 'p_map_view.dart';
 
 class Tripdetails extends StatefulWidget {
-  const Tripdetails({super.key});
+  const Tripdetails({super.key, this.tripId, this.trip, this.imageAsset});
+
+  final String? tripId;
+  final Map<String, dynamic>? trip;
+  final String? imageAsset;
 
   @override
   State<Tripdetails> createState() => _TripdetailsState();
 }
 
 class _TripdetailsState extends State<Tripdetails> {
-  int quantity = 2;
+  int quantity = 1;
+
+  String get _title => (widget.trip?['title'] ?? 'Rajasthan').toString();
+  String get _dates => widget.trip == null
+      ? 'Dec 10 - Dec 15, 2025'
+      : '${widget.trip!['startDate']} - ${widget.trip!['endDate']}';
+  double get _price => ((widget.trip?['price'] ?? 1250) as num).toDouble();
+  int get _totalSeats => (widget.trip?['totalSeats'] ?? 40) as int;
+  int get _seatsLeft => (widget.trip?['availableSeats'] ?? 12) as int;
+  double get _reservedFraction => widget.trip == null
+      ? 0.70
+      : (_totalSeats == 0
+          ? 0.0
+          : ((_totalSeats - _seatsLeft) / _totalSeats).clamp(0.0, 1.0));
 
   @override
   Widget build(BuildContext context) {
@@ -26,9 +43,12 @@ class _TripdetailsState extends State<Tripdetails> {
             Container(
               height: 220,
               width: double.infinity,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 image: DecorationImage(
-                  image: AssetImage('assets/images/rajasthan.jpeg'),
+                  image: tripImageProvider(
+                    widget.trip?['coverImage'] as String?,
+                    widget.imageAsset ?? 'assets/images/rajasthan.jpeg',
+                  ),
                   fit: BoxFit.cover,
                 ),
               ),
@@ -53,16 +73,16 @@ class _TripdetailsState extends State<Tripdetails> {
                       ),
                     ),
                     const SizedBox(height: 5),
-                    const Text(
-                      'Rajasthan',
+                    Text(
+                      _title,
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 25,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    const Text(
-                      'Dec 10 - Dec 15, 2025',
+                    Text(
+                      _dates,
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -142,7 +162,7 @@ class _TripdetailsState extends State<Tripdetails> {
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(5),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
@@ -154,7 +174,7 @@ class _TripdetailsState extends State<Tripdetails> {
                               ),
                               SizedBox(height: 5),
                               Text(
-                                '12',
+                                '$_seatsLeft',
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -173,7 +193,7 @@ class _TripdetailsState extends State<Tripdetails> {
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(5),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
@@ -185,7 +205,7 @@ class _TripdetailsState extends State<Tripdetails> {
                               ),
                               SizedBox(height: 5),
                               Text(
-                                '40',
+                                '$_totalSeats',
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -209,7 +229,7 @@ class _TripdetailsState extends State<Tripdetails> {
                         ),
                       ),
                       FractionallySizedBox(
-                        widthFactor: 0.70,
+                        widthFactor: _reservedFraction,
                         child: Container(
                           height: 8,
                           decoration: BoxDecoration(
@@ -221,10 +241,10 @@ class _TripdetailsState extends State<Tripdetails> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 5),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 5),
                     child: Text(
-                      '70% of seats are already reserved for this\nexpedition.',
+                      '${(_reservedFraction * 100).round()}% of seats are already reserved for this\nexpedition.',
                       style: TextStyle(
                         fontSize: 10,
                         color: Colors.grey,
@@ -247,7 +267,7 @@ class _TripdetailsState extends State<Tripdetails> {
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
+                    children: [
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -278,7 +298,7 @@ class _TripdetailsState extends State<Tripdetails> {
                             ),
                           ),
                           Text(
-                            '₹1,250',
+                            '₹${_price.toStringAsFixed(0)}',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: Color.fromARGB(255, 2, 7, 111),
@@ -334,9 +354,11 @@ class _TripdetailsState extends State<Tripdetails> {
                             ),
                             GestureDetector(
                               onTap: () {
-                                setState(() {
-                                  quantity++;
-                                });
+                                if (quantity < _seatsLeft) {
+                                  setState(() {
+                                    quantity++;
+                                  });
+                                }
                               },
                               child: const CircleAvatar(
                                 radius: 12,
@@ -520,8 +542,8 @@ class _TripdetailsState extends State<Tripdetails> {
                         decoration: BoxDecoration(
                           border: Border.all(color: Colors.black),
                         ),
-                        child: const Text(
-                          '₹ 5000',
+                        child: Text(
+                          '₹ ${(_price * quantity).toStringAsFixed(0)}',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -540,7 +562,11 @@ class _TripdetailsState extends State<Tripdetails> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => const Booking(),
+                              builder: (context) => Booking(
+                                tripId: widget.tripId,
+                                trip: widget.trip,
+                                quantity: quantity,
+                              ),
                             ),
                           );
                         },

@@ -3,6 +3,9 @@ import 'package:navigo_tour_management_system/core/passenger/p_tripsdetails.dart
 import 'package:navigo_tour_management_system/core/passenger/passenger_bottom_bar.dart';
 import 'package:navigo_tour_management_system/resources/colors.dart';
 import 'package:navigo_tour_management_system/resources/image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:navigo_tour_management_system/widgets/trip_image.dart';
+
 
 class PassengerExploreTrips extends StatefulWidget {
   const PassengerExploreTrips({super.key});
@@ -166,6 +169,18 @@ class _PassengerExploreTripsState extends State<PassengerExploreTrips> {
     );
   }
 
+  // Pick a picture from your assets based on the destination name
+  String _imageFor(String text) {
+    final t = text.toLowerCase();
+    if (t.contains('ujjain') || t.contains('mahakal')) {
+      return AppImages.mahakaleshwar;
+    }
+    if (t.contains('manali') || t.contains('solang')) {
+      return AppImages.solangValley;
+    }
+    return AppImages.jaswantThada;
+  }
+
   Widget _buildSelectedTrips() {
     // THIS WEEK
     if (selectedTab == 1) {
@@ -176,60 +191,72 @@ class _PassengerExploreTripsState extends State<PassengerExploreTrips> {
       );
     }
 
-    // CHECK EACH TRIP AGAINST THE SEARCH
-    final bool showMahakaleshwar = _matchesSearch([
-      'Mahakaleshwar',
-      'Ujjain',
-      '4.9',
-      '15 Oct - 20 Oct',
-      'Premium AC Sleeper',
-      '15 Seats Available',
-      '5000',
-    ]);
+    // Live list of trips from Firestore
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('trips').snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _buildNoTripsMessage('Could not load trips.');
+        }
 
-    final bool showSolangValley = _matchesSearch([
-      'Solang Valley',
-      'Manali',
-      '4.7',
-      '22 Oct - 28 Oct',
-      'Luxury Executive',
-      '2 Seats Available',
-      '10000',
-    ]);
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
 
-    if (!showMahakaleshwar && !showSolangValley) {
-      return _buildNoTripsMessage('No matching trips found.');
-    }
+        // Keep only active trips that match the search box
+        final docs = snapshot.data!.docs.where((doc) {
+          final d = doc.data();
+          if ((d['status'] ?? 'active') != 'active') return false;
+          return _matchesSearch([
+            (d['title'] ?? '').toString(),
+            (d['origin'] ?? '').toString(),
+            (d['destination'] ?? '').toString(),
+            (d['busType'] ?? '').toString(),
+            (d['startDate'] ?? '').toString(),
+            (d['price'] ?? '').toString(),
+          ]);
+        }).toList();
 
-    return Column(
-      children: [
-        if (showMahakaleshwar)
-          _buildTripCard(
-            image: AppImages.mahakaleshwar,
-            title: 'Mahakaleshwar, Ujjain',
-            rating: '4.9',
-            date: '15 Oct - 20 Oct',
-            vehicle: 'Premium AC Sleeper',
-            seats: '15 Seats Available',
-            seatsAvailable: true,
-            price: '₹ 5000',
-          ),
+        if (docs.isEmpty) {
+          return _buildNoTripsMessage(
+            searchQuery.isEmpty
+                ? 'No trips available yet.'
+                : 'No matching trips found.',
+          );
+        }
 
-        if (showMahakaleshwar && showSolangValley)
-          const SizedBox(height: 12),
+        return Column(
+          children: [
+            for (final doc in docs)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _tripCardFromData(doc.id, doc.data()),
+              ),
+          ],
+        );
+      },
+    );
+  }
 
-        if (showSolangValley)
-          _buildTripCard(
-            image: AppImages.solangValley,
-            title: 'Solang Valley, Manali',
-            rating: '4.7',
-            date: '22 Oct - 28 Oct',
-            vehicle: 'Luxury Executive',
-            seats: '2 Seats Available',
-            seatsAvailable: false,
-            price: '₹ 10,000',
-          ),
-      ],
+  // Convert one Firestore document into the card you already designed
+  Widget _tripCardFromData(String id, Map<String, dynamic> d) {
+    final int seatsLeft = (d['availableSeats'] ?? 0) as int;
+    final double price = ((d['price'] ?? 0) as num).toDouble();
+
+    return _buildTripCard(
+      tripId: id,
+      tripData: d,
+      image: _imageFor('${d['destination']} ${d['title']}'),
+      title: (d['title'] ?? '').toString(),
+      rating: (d['rating'] ?? 4.5).toString(),
+      date: '${d['startDate']} - ${d['endDate']}',
+      vehicle: (d['busType'] ?? '').toString(),
+      seats: seatsLeft > 0 ? '$seatsLeft Seats Available' : 'Sold Out',
+      seatsAvailable: seatsLeft > 5,
+      price: '₹ ${price.toStringAsFixed(0)}',
     );
   }
 
@@ -249,6 +276,8 @@ class _PassengerExploreTripsState extends State<PassengerExploreTrips> {
   }
 
   Widget _buildTripCard({
+    required String tripId,
+    required Map<String, dynamic> tripData,
     required String image,
     required String title,
     required String rating,
@@ -272,8 +301,11 @@ class _PassengerExploreTripsState extends State<PassengerExploreTrips> {
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(8),
             ),
-            child: Image.asset(
-              image,
+            child: Image(
+              image: tripImageProvider(
+                tripData['coverImage'] as String?,
+                image,
+              ),
               width: double.infinity,
               height: 120,
               fit: BoxFit.cover,
@@ -421,7 +453,11 @@ class _PassengerExploreTripsState extends State<PassengerExploreTrips> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => const Tripdetails(),
+                              builder: (context) => Tripdetails(
+                                tripId: tripId,
+                                trip: tripData,
+                                imageAsset: image,
+                              ),
                             ),
                           );
                         },

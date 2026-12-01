@@ -1,4 +1,5 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/auth/login_screen.dart';
 import 'package:navigo_tour_management_system/core/passenger/p_help_support_page.dart';
@@ -59,19 +60,12 @@ class PassengerProfileScreen extends StatelessWidget {
 
               const SizedBox(height: 16),
 
-              const Text(
-                "Krishna Patel",
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
-              ),
+              const _UserName(),
 
               const SizedBox(height: 4),
 
               Text(
-                "kshingala491@rku.ac.in",
+                FirebaseAuth.instance.currentUser?.email ?? '',
                 style: TextStyle(
                   fontSize: 14,
                   color: Colors.grey.shade500,
@@ -145,24 +139,44 @@ class PassengerProfileScreen extends StatelessWidget {
 
               const SizedBox(height: 20),
 
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildStatCard(
-                      "Tours Completed",
-                      "12",
-                      primaryBlue,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _buildStatCard(
-                      "Loyalty Points",
-                      "2.4k",
-                      Colors.black87,
-                    ),
-                  ),
-                ],
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: FirebaseFirestore.instance
+                    .collection('bookings')
+                    .where('userId',
+                        isEqualTo: FirebaseAuth.instance.currentUser?.uid)
+                    .snapshots(),
+                builder: (context, snap) {
+                  int count = 0;
+                  double spent = 0;
+                  for (final d in snap.data?.docs ?? []) {
+                    final b = d.data();
+                    if (b['status'] == 'cancelled') continue;
+                    count++;
+                    spent += (b['totalAmount'] as num?)?.toDouble() ?? 0;
+                  }
+                  final String spentText = spent >= 1000
+                      ? '₹${(spent / 1000).toStringAsFixed(1)}k'
+                      : '₹${spent.toStringAsFixed(0)}';
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: _buildStatCard(
+                          "Total Bookings",
+                          '$count',
+                          primaryBlue,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _buildStatCard(
+                          "Total Spent",
+                          spentText,
+                          Colors.black87,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
 
               const SizedBox(height: 20),
@@ -279,6 +293,33 @@ class PassengerProfileScreen extends StatelessWidget {
           }
         },
       ),
+    );
+  }
+}
+
+// Shows the logged-in user's name from the Firestore "users" collection
+class _UserName extends StatelessWidget {
+  const _UserName();
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return const SizedBox.shrink();
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream:
+          FirebaseFirestore.instance.collection('users').doc(uid).snapshots(),
+      builder: (context, snap) {
+        final name = (snap.data?.data()?['name'] ?? '').toString();
+        return Text(
+          name.isEmpty ? 'Passenger' : name,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+            color: Colors.black87,
+          ),
+        );
+      },
     );
   }
 }

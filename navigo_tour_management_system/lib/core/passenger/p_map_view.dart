@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:navigo_tour_management_system/core/passenger/p_booking.dart';
 import 'package:navigo_tour_management_system/core/passenger/passenger_bottom_bar.dart';
 import 'package:navigo_tour_management_system/resources/colors.dart';
 
@@ -42,21 +41,14 @@ class PassengerMapView extends StatelessWidget {
               SizedBox(
                 width: double.infinity, height: 40,
                 child: ElevatedButton(
-                  onPressed: () {
-                          Navigator.pushReplacement(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const Booking(),
-    ),
-  );
-                  },
+                  onPressed: () => Navigator.pop(context),
                   style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: const [
                       Icon(Icons.arrow_back, size: 16),
                       SizedBox(width: 8),
-                      Text('Back to booking', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
+                      Text('Back to trip', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
                     ],
                   ),
                 ),

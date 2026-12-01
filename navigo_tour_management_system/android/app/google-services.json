@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "896645692322",
+    "project_id": "navigo-9291b",
+    "storage_bucket": "navigo-9291b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:896645692322:android:e6dd4454553684db3410fb",
+        "android_client_info": {
+          "package_name": "com.example.navigo_tour_management_system"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAa8lkDffz0b4iP8m7YLw_wjyZuzAMB_Bo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

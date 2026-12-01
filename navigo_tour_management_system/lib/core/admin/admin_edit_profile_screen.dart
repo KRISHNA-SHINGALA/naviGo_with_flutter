@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 class AdminEditProfileScreen extends StatefulWidget {
@@ -133,6 +132,7 @@ class _AdminEditProfileScreenState
             _fieldLabel('Email Address'),
             _textField(
               controller: emailController,
+              readOnly: true,
               hint: 'Enter your email address',
               icon: Icons.email_outlined,
               keyboardType: TextInputType.emailAddress,
@@ -252,9 +252,11 @@ class _AdminEditProfileScreenState
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
     String? Function(String?)? validator,
+    bool readOnly = false,
   }) {
     return TextFormField(
       controller: controller,
+      readOnly: readOnly,
       keyboardType: keyboardType,
       validator: validator,
       decoration: InputDecoration(

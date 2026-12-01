@@ -1,27 +1,155 @@
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/passenger/p_payment.dart';
-import 'p_tripsdetails.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class Booking extends StatefulWidget {
-  const Booking({super.key});
+  const Booking({super.key, this.tripId, this.trip, this.quantity = 1});
+
+  final String? tripId;
+  final Map<String, dynamic>? trip;
+  final int quantity;
 
   @override
   State<Booking> createState() => _BookingState();
 }
 
 class _BookingState extends State<Booking> {
-  // Static Controllers
-  final TextEditingController nameController =
-      TextEditingController(text: 'Shingala Krishna');
-
-  final TextEditingController ageController =
-      TextEditingController(text: '19');
-
-  final TextEditingController phoneController =
-      TextEditingController(text: '1234567890');
-
+  final TextEditingController nameController = TextEditingController();
+  final TextEditingController ageController = TextEditingController();
+  final TextEditingController phoneController = TextEditingController();
   final TextEditingController specialRequestController =
       TextEditingController();
+
+  bool _isSaving = false;
+
+  String get _tripTitle => (widget.trip?['title'] ?? 'Selected trip').toString();
+  String get _tripDates => widget.trip == null
+      ? ''
+      : '${widget.trip!['startDate']} - ${widget.trip!['endDate']}';
+  double get _pricePerSeat =>
+      ((widget.trip?['price'] ?? 0) as num).toDouble();
+
+  double get _total =>
+      ((widget.trip?['price'] ?? 0) as num).toDouble() * widget.quantity;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefillFromProfile();
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    ageController.dispose();
+    phoneController.dispose();
+    specialRequestController.dispose();
+    super.dispose();
+  }
+
+  // Fill name and phone from the logged-in user's profile
+  Future<void> _prefillFromProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final data = doc.data();
+      if (data != null && mounted) {
+        setState(() {
+          nameController.text = (data['name'] ?? '').toString();
+          phoneController.text = (data['phone'] ?? '').toString();
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  // Save the booking and reduce the trip's available seats
+  Future<void> _saveBooking() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || widget.tripId == null || widget.trip == null) {
+      _snack('Please open a trip and log in before booking.');
+      return;
+    }
+
+    final int? age = int.tryParse(ageController.text.trim());
+    if (nameController.text.trim().isEmpty ||
+        phoneController.text.trim().isEmpty ||
+        age == null) {
+      _snack('Please fill in name, age and phone number.');
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    try {
+      final db = FirebaseFirestore.instance;
+      final tripRef = db.collection('trips').doc(widget.tripId);
+      final bookingRef = db.collection('bookings').doc();
+      final trip = widget.trip!;
+
+      final Map<String, dynamic> bookingData = {
+          'userId': user.uid,
+          'tripId': widget.tripId,
+          'tripTitle': trip['title'],
+          'origin': trip['origin'],
+          'destination': trip['destination'],
+          'startDate': trip['startDate'],
+          'endDate': trip['endDate'],
+          'busType': trip['busType'],
+          'passengerName': nameController.text.trim(),
+          'age': age,
+          'phone': phoneController.text.trim(),
+          'specialRequest': specialRequestController.text.trim(),
+          'seats': widget.quantity,
+          'pricePerSeat': trip['price'],
+          'totalAmount': _total,
+          'status': 'confirmed',
+      };
+
+      await db.runTransaction((tx) async {
+        final snap = await tx.get(tripRef);
+        final int left = (snap.data()?['availableSeats'] ?? 0) as int;
+
+        if (left < widget.quantity) {
+          throw Exception('Only $left seats are left for this trip.');
+        }
+
+        tx.update(tripRef, {'availableSeats': left - widget.quantity});
+
+        tx.set(bookingRef, {
+          ...bookingData,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      });
+
+      if (!mounted) return;
+      _snack('Booking confirmed!');
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => PaymentScreen(
+            bookingId: bookingRef.id,
+            booking: bookingData,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        _snack(e.toString().replaceFirst('Exception: ', ''));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,14 +162,7 @@ class _BookingState extends State<Booking> {
       Icons.arrow_back,
       color: Color(0xFF003366),
     ),
-    onPressed: () {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const Tripdetails(),
-        ),
-      );
-    },
+    onPressed: () => Navigator.pop(context),
   ),
   title: const Text(
     'Enter Details',
@@ -90,9 +211,9 @@ class _BookingState extends State<Booking> {
 
                     const SizedBox(height: 5),
 
-                    const Text(
-                      'Jasawant thada',
-                      style: TextStyle(
+                    Text(
+                      _tripTitle,
+                      style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF003366),
@@ -101,37 +222,32 @@ class _BookingState extends State<Booking> {
 
                     const SizedBox(height: 12),
 
-                    const Row(
+                    Row(
                       children: [
-
-                        Icon(
+                        const Icon(
                           Icons.calendar_today_outlined,
                           size: 16,
                           color: Color(0xFF003366),
                         ),
-
-                        SizedBox(width: 6),
-
-                        Text(
-                          '12 Oct, 2025',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w500,
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _tripDates,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-
-                        SizedBox(width: 20),
-
-                        Icon(
-                          Icons.access_time,
+                        const SizedBox(width: 10),
+                        const Icon(
+                          Icons.event_seat_outlined,
                           size: 16,
                           color: Color(0xFF003366),
                         ),
-
-                        SizedBox(width: 6),
-
+                        const SizedBox(width: 6),
                         Text(
-                          '10:00 AM',
-                          style: TextStyle(
+                          '${widget.quantity} seat(s)',
+                          style: const TextStyle(
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -140,9 +256,9 @@ class _BookingState extends State<Booking> {
 
                     const SizedBox(height: 10),
 
-                    const Text(
-                      'Price per passenger: ₹1250',
-                      style: TextStyle(
+                    Text(
+                      'Price per passenger: ₹${_pricePerSeat.toStringAsFixed(0)}',
+                      style: const TextStyle(
                         color: Color(0xFF1E50A2),
                         fontWeight: FontWeight.w600,
                       ),
@@ -531,10 +647,9 @@ class _BookingState extends State<Booking> {
 
                         const SizedBox(height: 2),
 
-                        const Text(
-                          '₹ 5000',
-
-                          style: TextStyle(
+                        Text(
+                          '₹ ${_total.toStringAsFixed(0)}',
+                          style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF0B4A8F),
@@ -551,14 +666,7 @@ class _BookingState extends State<Booking> {
                         height: 40,
 
                         child: ElevatedButton(
-                         onPressed: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const PaymentScreen(),
-    ),
-  );
-},
+                         onPressed: _isSaving ? null : _saveBooking,
                           style: ElevatedButton.styleFrom(
                             backgroundColor:
                                 const Color(0xFF372BBE),

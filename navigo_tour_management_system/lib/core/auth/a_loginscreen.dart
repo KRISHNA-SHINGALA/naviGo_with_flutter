@@ -1,7 +1,8 @@
-
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/admin/a_dashboard.dart';
 import 'package:navigo_tour_management_system/core/auth/a_forgot_pass.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class AdminLogin extends StatefulWidget {
   const AdminLogin({super.key});
@@ -30,19 +31,60 @@ class _AdminLoginState extends State<AdminLogin> {
     super.dispose();
   }
 
-  // Validate the form and navigate to the dashboard if valid
-  void _handleLogin() {
-    if (_formkey.currentState!.validate()) {
-      // Display a message when all validations pass
-      print("Admin Login Validated!");
+   bool _isLoading = false;
 
-      // Navigate to the admin dashboard
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const AdminDashboard(),
-        ),
+  Future<void> _handleLogin() async {
+    if (!_formkey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
       );
+
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(credential.user!.uid)
+          .get();
+
+      final role = doc.data()?['role'];
+
+      if (!mounted) return;
+
+      if (role != 'Admin') {
+        await FirebaseAuth.instance.signOut();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This account is not an Admin account.')),
+        );
+        return;
+      }
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const AdminDashboard()),
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = 'Login failed. Please try again.';
+      if (e.code == 'user-not-found' ||
+          e.code == 'wrong-password' ||
+          e.code == 'invalid-credential') {
+        message = 'Incorrect email or password.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Please enter a valid email address.';
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -150,7 +192,7 @@ class _AdminLoginState extends State<AdminLogin> {
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: () {
-                // Navigate to the admin forgot password screen
+                // Open the admin forgot password screen
                 Navigator.push(
                   context,
                   MaterialPageRoute(

@@ -1,11 +1,60 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/passenger/passenger_bottom_bar.dart';
 import 'package:navigo_tour_management_system/core/passenger/p_call.dart';
 import 'package:navigo_tour_management_system/core/passenger/p_dashboard.dart';
 
 class PassengerETicketScreen extends StatelessWidget {
-  const PassengerETicketScreen({super.key});
+  const PassengerETicketScreen({super.key, this.bookingId, this.booking});
+
+  final String? bookingId;
+  final Map<String, dynamic>? booking;
+
+  String get _name => (booking?['passengerName'] ?? 'Alex Rivers').toString();
+  String get _title =>
+      (booking?['tripTitle'] ?? 'Jasawant thada,\nRajasthan').toString();
+  String get _route => booking == null
+      ? 'Naples to Positano'
+      : '${booking!['origin']} to ${booking!['destination']}';
+  String get _date => (booking?['startDate'] ?? 'Oct 12, 2024').toString();
+  String get _bus => (booking?['busType'] ?? '08:00 AM').toString();
+  int get _seats => (booking?['seats'] ?? 2) as int;
+  String get _code => bookingId == null
+      ? 'TM-98421'
+      : bookingId!.substring(0, 6).toUpperCase();
+
+  // Mark the booking as cancelled and give the seats back to the trip
+  Future<void> _cancelBooking(BuildContext context) async {
+    if (bookingId == null || booking == null) return;
+    try {
+      final db = FirebaseFirestore.instance;
+      final bookingRef = db.collection('bookings').doc(bookingId);
+      final tripRef = db.collection('trips').doc(booking!['tripId'].toString());
+
+      await db.runTransaction((tx) async {
+        final bSnap = await tx.get(bookingRef);
+        if (bSnap.data()?['status'] == 'cancelled') return;
+        final tSnap = await tx.get(tripRef);
+
+        tx.update(bookingRef, {'status': 'cancelled'});
+        if (tSnap.exists) {
+          final int left = (tSnap.data()?['availableSeats'] ?? 0) as int;
+          tx.update(tripRef, {'availableSeats': left + _seats});
+        }
+      });
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ticket cancelled.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not cancel: $e')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +126,8 @@ class PassengerETicketScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
-                              "Alex Rivers",
+                            Text(
+                              _name,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -121,7 +170,7 @@ class PassengerETicketScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      "Jasawant thada,\nRajasthan",
+                      _title,
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w900,
@@ -131,7 +180,7 @@ class PassengerETicketScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      "Naples to Positano",
+                      _route,
                       style: TextStyle(
                         fontSize: 14,
                         color: Colors.grey.shade600,
@@ -157,8 +206,8 @@ class PassengerETicketScreen extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              const Text(
-                                "Oct 12, 2024",
+                              Text(
+                                _date,
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
@@ -179,7 +228,7 @@ class PassengerETicketScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "TIME",
+                                "BUS TYPE",
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
@@ -188,8 +237,8 @@ class PassengerETicketScreen extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              const Text(
-                                "08:00 AM",
+                              Text(
+                                _bus,
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
@@ -254,9 +303,7 @@ class PassengerETicketScreen extends StatelessWidget {
                             const SizedBox(height: 8),
                             Row(
                               children: [
-                                _buildSeatBadge("2B"),
-                                const SizedBox(width: 8),
-                                _buildSeatBadge("2C"),
+                                _buildSeatBadge("$_seats seat(s)"),
                               ],
                             ),
                           ],
@@ -275,7 +322,7 @@ class PassengerETicketScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              "#TM-98421",
+                              "#$_code",
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -355,8 +402,10 @@ class PassengerETicketScreen extends StatelessWidget {
 
                             // Confirm cancellation and return to the home page
                             TextButton(
-                              onPressed: () {
+                              onPressed: () async {
                                 Navigator.pop(dialogContext);
+                                await _cancelBooking(context);
+                                if (!context.mounted) return;
 
                                 Navigator.pushAndRemoveUntil(
                                   context,

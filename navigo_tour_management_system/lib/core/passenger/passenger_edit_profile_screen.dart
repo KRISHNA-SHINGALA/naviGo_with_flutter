@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'password_security_screen.dart'; // Next file import
 
@@ -12,9 +14,62 @@ class _PassengerEditProfileScreenState extends State<PassengerEditProfileScreen>
   final Color primaryBlue = const Color(0xFF0056D2);
   final Color lightBlueFill = const Color(0xFFE2EAFB);
 
-  final TextEditingController _nameController = TextEditingController(text: "Shingala Krishna");
-  final TextEditingController _phoneController = TextEditingController(text: "1234567890");
-  final TextEditingController _emailController = TextEditingController(text: "kshingala491@rku.ac.in");
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  // Fill the form with the logged-in user's saved details
+  Future<void> _loadProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    _emailController.text = user.email ?? '';
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final data = doc.data();
+      if (!mounted || data == null) return;
+      setState(() {
+        _nameController.text = (data['name'] ?? '').toString();
+        _phoneController.text = (data['phone'] ?? '').toString();
+      });
+    } catch (_) {}
+  }
+
+  // Save name and phone back to Firestore
+  Future<void> _saveProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    if (_nameController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("Please enter your name")));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'name': _nameController.text.trim(),
+        'phone': _phoneController.text.trim(),
+      }, SetOptions(merge: true));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("Profile Updated!")));
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text("Could not save: $e")));
+    }
+  }
 
   @override
   void dispose() {
@@ -83,49 +138,10 @@ class _PassengerEditProfileScreenState extends State<PassengerEditProfileScreen>
               const SizedBox(height: 16),
 
               _buildLabel("Email Address"),
-              _buildTextField(_emailController, keyboardType: TextInputType.emailAddress),
+              _buildTextField(_emailController, keyboardType: TextInputType.emailAddress, readOnly: true),
               const SizedBox(height: 24),
 
-              // --- Password & Security Tile ---
-              InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (context) => const PasswordSecurityScreen()),
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: primaryBlue,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.lock_outline, color: Colors.white),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text("Password & Security", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                            const SizedBox(height: 4),
-                            Text("Update your account credentials", style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, color: Colors.grey.shade400),
-                    ],
-                  ),
-                ),
-              ),
+
               const SizedBox(height: 40),
 
               // --- Save Changes Button ---
@@ -133,15 +149,13 @@ class _PassengerEditProfileScreenState extends State<PassengerEditProfileScreen>
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Profile Updated!")));
-                  },
+                  onPressed: _saving ? null : _saveProfile,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: primaryBlue,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
                     elevation: 0,
                   ),
-                  child: const Text("Save Changes", style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold)),
+                  child: Text(_saving ? "Saving..." : "Save Changes", style: const TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold)),
                 ),
               ),
               const SizedBox(height: 20),
@@ -159,9 +173,10 @@ class _PassengerEditProfileScreenState extends State<PassengerEditProfileScreen>
     );
   }
 
-  Widget _buildTextField(TextEditingController controller, {TextInputType keyboardType = TextInputType.text}) {
+  Widget _buildTextField(TextEditingController controller, {TextInputType keyboardType = TextInputType.text, bool readOnly = false}) {
     return TextField(
       controller: controller,
+      readOnly: readOnly,
       keyboardType: keyboardType,
       style: const TextStyle(fontSize: 14, color: Colors.black87),
       decoration: InputDecoration(

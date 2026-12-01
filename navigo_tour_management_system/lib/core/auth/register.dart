@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/admin/a_dashboard.dart';
 import 'package:navigo_tour_management_system/core/passenger/p_dashboard.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -26,26 +28,64 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final Color primaryBlue = const Color(0xFF0056D2);
   final Color lightBlueFill = const Color(0xFFE2EAFB);
 
-  // --- UPDATE KIYA GAYA VALIDATE FUNCTION ---
-  void _validateData() {
-    if (_formKey.currentState!.validate()) {
-      // Agar form me koi error nahi hai, tab ye check karega role
-      
-      if (_selectedRole == 'Admin') {
-        // Admin choose kiya hai to Admin Dashboard me jao
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const AdminDashboard()),
-        );
-      } else {
-        // Passenger choose kiya hai to Passenger Dashboard me jao
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const PassDashboard()),
-        );
+    bool _isLoading = false;
+
+  Future<void> _validateData() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      // 1. Create the account in Firebase Authentication
+      final credential =
+          await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
+      );
+
+      // 2. Save the user's details in Firestore (collection: users)
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(credential.user!.uid)
+          .set({
+        'name': _nameController.text.trim(),
+        'email': _emailController.text.trim(),
+        'phone': _phoneController.text.trim(),
+        'role': _selectedRole,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+
+      // 3. Go to the right dashboard
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => _selectedRole == 'Admin'
+              ? const AdminDashboard()
+              : const PassDashboard(),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = 'Registration failed. Please try again.';
+      if (e.code == 'email-already-in-use') {
+        message = 'This email is already registered.';
+      } else if (e.code == 'weak-password') {
+        message = 'Password must be at least 6 characters.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Please enter a valid email address.';
       }
-    } else {
-      print("Validation Failed. Check errors.");
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -193,8 +233,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton(
-                      onPressed: _validateData,
-                      style: ElevatedButton.styleFrom(
+                      onPressed: _isLoading ? null : _validateData,
+                        style: ElevatedButton.styleFrom(
                         backgroundColor: primaryBlue,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(25),

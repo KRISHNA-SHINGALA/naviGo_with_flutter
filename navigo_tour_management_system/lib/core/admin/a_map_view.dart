@@ -1,16 +1,105 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'a_trip_details.dart'; 
+import 'a_trip_details.dart';
 
 class AdminMapView extends StatefulWidget {
-  const AdminMapView({super.key, required String tripTitle, required String originCity, required double pricePerSeat, required String busType, required String destinationCity, required String startDate, required String endDate, required int totalSeats, Uint8List? coverImage});
+  const AdminMapView({
+    super.key,
+    required this.tripTitle,
+    required this.originCity,
+    required this.destinationCity,
+    required this.startDate,
+    required this.endDate,
+    required this.busType,
+    required this.totalSeats,
+    required this.pricePerSeat,
+    this.coverImage,
+    this.saveOnProceed = false,
+  });
+
+  final String tripTitle;
+  final String originCity;
+  final String destinationCity;
+  final String startDate;
+  final String endDate;
+  final String busType;
+  final int totalSeats;
+  final double pricePerSeat;
+  final Uint8List? coverImage;
+
+  // true only when this screen is opened from the Create Trip form
+  final bool saveOnProceed;
 
   @override
   State<AdminMapView> createState() => _AdminMapViewState();
 }
 
 class _AdminMapViewState extends State<AdminMapView> {
+  bool _isSaving = false;
+
+  // Save the trip to Firestore (collection: trips), then open Trip Details
+  Future<void> _proceed() async {
+    String? savedTripId;
+    if (widget.saveOnProceed) {
+      setState(() => _isSaving = true);
+      try {
+        final newTrip =
+            await FirebaseFirestore.instance.collection('trips').add({
+          'title': widget.tripTitle,
+          'origin': widget.originCity,
+          'destination': widget.destinationCity,
+          'startDate': widget.startDate,
+          'endDate': widget.endDate,
+          'busType': widget.busType,
+          'totalSeats': widget.totalSeats,
+          'availableSeats': widget.totalSeats,
+          'price': widget.pricePerSeat,
+          'rating': 4.5,
+          'status': 'active',
+          'coverImage': (widget.coverImage != null &&
+                  widget.coverImage!.length < 600000)
+              ? base64Encode(widget.coverImage!)
+              : null,
+          'createdBy': FirebaseAuth.instance.currentUser?.uid,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+
+        savedTripId = newTrip.id;
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Trip saved successfully!')),
+        );
+      } catch (e) {
+        if (mounted) {
+          setState(() => _isSaving = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not save trip: $e')),
+          );
+        }
+        return;
+      }
+      if (mounted) setState(() => _isSaving = false);
+    }
+
+    if (!mounted) return;
+    if (savedTripId == null) {
+      // Opened from Trip Details (View Route): just go back.
+      Navigator.pop(context);
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AdminTripDetails(tripId: savedTripId!),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -18,7 +107,6 @@ class _AdminMapViewState extends State<AdminMapView> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        // Back button
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.black),
           onPressed: () => Navigator.pop(context),
@@ -42,11 +130,7 @@ class _AdminMapViewState extends State<AdminMapView> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.grey.shade300),
               ),
-              // If you have the map image in assets, uncomment the below line
               child: Image.asset('assets/images/Admin_map.png', fit: BoxFit.cover),
-              // child: const Center(
-              //   child: Text('Map Image Here'),
-              // ),
             ),
             const SizedBox(height: 20),
 
@@ -93,29 +177,30 @@ class _AdminMapViewState extends State<AdminMapView> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: () {
-                  // Navigate to Trip Details page
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const AdminTripDetails(),
-                    ),
-                  );
-                },
+                onPressed: _isSaving ? null : _proceed,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.blue.shade800,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-                child: const Text(
-                  'Proceed',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                child: _isSaving
+                    ? const SizedBox(
+                        height: 22,
+                        width: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text(
+                        'Proceed',
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
               ),
             ),
           ],
@@ -124,7 +209,6 @@ class _AdminMapViewState extends State<AdminMapView> {
     );
   }
 
-  // Simple function to create info boxes
   Widget _buildInfoBox(String title, String value) {
     return Container(
       padding: const EdgeInsets.all(12),

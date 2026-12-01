@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/auth/p_forgot_pass.dart';
 import 'package:navigo_tour_management_system/core/passenger/p_dashboard.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class PassengerLogin extends StatefulWidget {
   const PassengerLogin({super.key});
@@ -30,11 +32,63 @@ class _PassengerLoginState extends State<PassengerLogin> {
     super.dispose();
   }
 
-  // Validate the form when the login button is pressed
-  void _handleLogin() {
-    if (_formkey.currentState!.validate()) {
-      // Execute this code only when all validations pass
-      print("Passenger Login Validated!");
+  bool _isLoading = false;
+
+  Future<void> _handleLogin() async {
+    if (!_formkey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      // 1. Check email and password with Firebase Authentication
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
+      );
+
+      // 2. Read the user's role from Firestore
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(credential.user!.uid)
+          .get();
+
+      final role = doc.data()?['role'];
+
+      if (!mounted) return;
+
+      // 3. Only passengers may use this tab
+      if (role != 'Passenger') {
+        await FirebaseAuth.instance.signOut();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This account is not a Passenger account.')),
+        );
+        return;
+      }
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const PassDashboard()),
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = 'Login failed. Please try again.';
+      if (e.code == 'user-not-found' ||
+          e.code == 'wrong-password' ||
+          e.code == 'invalid-credential') {
+        message = 'Incorrect email or password.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Please enter a valid email address.';
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -166,9 +220,8 @@ class _PassengerLoginState extends State<PassengerLogin> {
           SizedBox(
             width: double.infinity,
             height: 50,
-            child: ElevatedButton(
-              // Validate the form when the button is pressed
-              onPressed: _handleLogin,
+                        child: ElevatedButton(
+              onPressed: _isLoading ? null : _handleLogin,
               style: ElevatedButton.styleFrom(
                 backgroundColor: primaryBlue,
                 shape: RoundedRectangleBorder(
@@ -176,40 +229,30 @@ class _PassengerLoginState extends State<PassengerLogin> {
                 ),
                 elevation: 0,
               ),
-
-              // Handle navigation to the passenger dashboard
-              child: GestureDetector(
-                onTap: () {
-                  // Navigate to the passenger dashboard
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const PassDashboard(),
-                    ),
-                  );
-                },
-
-                // Login button text and arrow icon
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      "Login",
-                      style: TextStyle(
-                        fontSize: 16,
+              child: _isLoading
+                  ? const SizedBox(
+                      height: 22,
+                      width: 22,
+                      child: CircularProgressIndicator(
                         color: Colors.white,
-                        fontWeight: FontWeight.bold,
+                        strokeWidth: 2,
                       ),
+                    )
+                  : const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          "Login",
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Icon(Icons.arrow_forward, color: Colors.white, size: 20),
+                      ],
                     ),
-                    SizedBox(width: 8),
-                    Icon(
-                      Icons.arrow_forward,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ],
-                ),
-              ),
             ),
           )
         ],

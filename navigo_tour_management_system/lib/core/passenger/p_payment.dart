@@ -1,8 +1,12 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:navigo_tour_management_system/core/passenger/passenger_eticket_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
-  const PaymentScreen({super.key});
+  const PaymentScreen({super.key, this.bookingId, this.booking});
+
+  final String? bookingId;
+  final Map<String, dynamic>? booking;
 
   @override
   State<PaymentScreen> createState() => _PaymentScreenState();
@@ -10,6 +14,49 @@ class PaymentScreen extends StatefulWidget {
 
 class _PaymentScreenState extends State<PaymentScreen> {
   String selectedPaymentMethod = 'online';
+  bool _isPaying = false;
+
+  String get _title => widget.booking == null
+      ? 'Jasawant thada, Rajasthan'
+      : '${widget.booking!['tripTitle']}';
+  String get _seatsText => widget.booking == null
+      ? '2B, 2C'
+      : '${widget.booking!['seats']} seat(s)';
+  String get _totalText => widget.booking == null
+      ? '₹1,250'
+      : '₹${((widget.booking!['totalAmount'] ?? 0) as num).toStringAsFixed(0)}';
+
+  // Save the payment choice on the booking, then show the ticket
+  Future<void> _confirmPayment() async {
+    setState(() => _isPaying = true);
+    try {
+      if (widget.bookingId != null) {
+        await FirebaseFirestore.instance
+            .collection('bookings')
+            .doc(widget.bookingId)
+            .update({
+          'paymentMethod': selectedPaymentMethod,
+          'paymentStatus': selectedPaymentMethod == 'online' ? 'paid' : 'pending',
+        });
+      }
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => PassengerETicketScreen(
+            bookingId: widget.bookingId,
+            booking: widget.booking,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isPaying = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Payment failed: $e')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +122,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         crossAxisAlignment:
                             CrossAxisAlignment.start,
 
-                        children: const [
+                        children: [
 
                           Text(
                             'ACTIVE BOOKING',
@@ -91,7 +138,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           SizedBox(height: 4),
 
                           Text(
-                            'Jasawant thada, Rajasthan',
+                            _title,
 
                             style: TextStyle(
                               fontSize: 16,
@@ -138,7 +185,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         crossAxisAlignment:
                             CrossAxisAlignment.start,
 
-                        children: const [
+                        children: [
 
                           Text(
                             'Seats',
@@ -151,7 +198,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           SizedBox(height: 4),
 
                           Text(
-                            '2B, 2C',
+                            _seatsText,
 
                             style: TextStyle(
                               fontSize: 18,
@@ -178,7 +225,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         crossAxisAlignment:
                             CrossAxisAlignment.start,
 
-                        children: const [
+                        children: [
 
                           Text(
                             'Total Amount',
@@ -192,7 +239,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           SizedBox(height: 4),
 
                           Text(
-                            '₹1,250',
+                            _totalText,
 
                             style: TextStyle(
                               fontSize: 22,
@@ -489,14 +536,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
 
              child: ElevatedButton(
-onPressed: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const PassengerETicketScreen(),
-    ),
-  );
-},
+onPressed: _isPaying ? null : _confirmPayment,
                 style: ElevatedButton.styleFrom(
                   backgroundColor:
                       const Color(0xFF3024C9),
